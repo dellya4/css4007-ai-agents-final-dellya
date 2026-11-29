@@ -4,33 +4,64 @@ import os
 from dotenv import load_dotenv
 from openai import OpenAI
 
-from GNS.mock_gns3 import get_projects, get_topology
-
-
 load_dotenv()
+
+
+GNS3_MODE = os.getenv(
+    "GNS3_MODE",
+    "mock"
+).strip().lower()
+
+if GNS3_MODE == "real":
+    from GNS.gns3_client import get_projects, get_topology
+
+elif GNS3_MODE == "mock":
+    from GNS.mock_gns3 import get_projects, get_topology
+
+else:
+    raise ValueError(
+        f"Invalid GNS3_MODE: {GNS3_MODE}. "
+        "Use 'real' or 'mock'."
+    )
+
+print(f"GNS3 data source: {GNS3_MODE}")
+
 
 MODEL = os.getenv("LLM_MODEL", "gpt-6-luna")
 MAX_STEPS = 6
 
-SYSTEM_PROMPT = """
-You are an AI agent for GNS3 network management.
 
-Your job is to help users inspect GNS3 projects
-and understand their network topology.
+SYSTEM_PROMPT = f"""
+You're an AI agent for GNS3 network management.
 
-You have access to Python tools.
+Current data source: {GNS3_MODE}.
 
-Rules:
-1. Choose tools based on the user's request.
-2. Analyze every tool result before deciding the next step.
-3. Do not follow a fixed tool execution order.
-4. Never invent project IDs, nodes, or links.
-5. If a project is unknown, use get_projects first.
-6. If a project does not exist, explain the problem.
-7. Don't claim that mock data is a real GNS3 network.
-8. Don't modify or delete any projects.
+Your job is to inspect GNS3 projects and analyze
+their network topology using available Python tools.
+
+Agent behavior:
+1. Independently select tools based on user requests.
+2. Analyze tool outputs before selecting the next action.
+3. Don't follow a fixed tool execution sequence.
+4. Use get_projects to find project IDs when needed.
+5. Use get_topology to inspect network devices and links.
+6. If a project does not exist, report this clearly.
+7. Never invent network devices or project information.
+8. Don't modify or delete any GNS3 projects.
 9. Stop when the task is completed.
+
+Data source rules:
+- If the data source is 'real', the tools retrieve
+  information from the real GNS3 REST API.
+- If the data source is 'mock', the tools return
+  simulated network data.
+- Describe the data source accurately.
+- Don't claim network connectivity was tested
+  unless a connectivity test was actually performed.
+
+Provide clear and concise answers.
 """
+
 
 TOOLS = [
     {
