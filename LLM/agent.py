@@ -225,6 +225,11 @@ def execute_tool(name, arguments, state=None):
                     )
                 }
 
+            # Reserve the cloning attempt before confirmation.
+            # This prevents repeated confirmation prompts
+            # during the same agent request.
+            state["clone_attempted"] = True
+
             print(
                 f"\nApproval required: create "
                 f"'{new_name}' from '{source['name']}'?"
@@ -240,13 +245,7 @@ def execute_tool(name, arguments, state=None):
                     "message": "User did not approve cloning."
                 }
 
-            # Enforce the limit before the API call
-            state["clone_attempted"] = True
-
-            return duplicate_project(
-                project_id,
-                new_name
-            )
+            return duplicate_project(project_id, new_name)
 
         if name == "compare_topologies":
             source_id = arguments.get("source_id")

@@ -35,4 +35,4 @@ def test_invalid_project_id():
         {"project_id": 123},
     )
 
-    assert result["error"] == "Invalid project ID"
+    assert result["error"] == "INVALID_PROJECT_ID"
