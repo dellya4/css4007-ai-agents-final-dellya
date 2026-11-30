@@ -1,65 +1,83 @@
 import json
 import os
 
+import requests
 from dotenv import load_dotenv
 from openai import OpenAI
 
+from GNS.topology_validation import compare_topologies
+
+
 load_dotenv()
 
+MODEL = os.getenv("LLM_MODEL")
+API_KEY = os.getenv("LLM_API_KEY")
 
 GNS3_MODE = os.getenv(
-    "GNS3_MODE",
-    "mock"
+    "GNS3_MODE", "mock"
 ).strip().lower()
 
+MAX_STEPS = 8
+
 if GNS3_MODE == "real":
-    from GNS.gns3_client import get_projects, get_topology
+    from GNS.gns3_client import (
+        get_projects,
+        get_topology,
+        duplicate_project,
+    )
 
 elif GNS3_MODE == "mock":
-    from GNS.mock_gns3 import get_projects, get_topology
+    from GNS.mock_gns3 import (
+        get_projects,
+        get_topology,
+        duplicate_project,
+    )
 
 else:
     raise ValueError(
-        f"Invalid GNS3_MODE: {GNS3_MODE}. "
-        "Use 'real' or 'mock'."
+        "GNS3_MODE must be 'mock' or 'real'."
     )
 
 print(f"GNS3 data source: {GNS3_MODE}")
 
 
-MODEL = os.getenv("LLM_MODEL", "gpt-6-luna")
-MAX_STEPS = 6
-
-
 SYSTEM_PROMPT = f"""
-You're an AI agent for GNS3 network management.
+You are an AI agent for GNS3 network management.
 
 Current data source: {GNS3_MODE}.
 
-Your job is to inspect GNS3 projects and analyze
-their network topology using available Python tools.
+You can inspect GNS3 projects, create experimental
+copies, and compare network topologies.
 
-Agent behavior:
-1. Independently select tools based on user requests.
-2. Analyze tool outputs before selecting the next action.
-3. Don't follow a fixed tool execution sequence.
-4. Use get_projects to find project IDs when needed.
-5. Use get_topology to inspect network devices and links.
-6. If a project does not exist, report this clearly.
-7. Never invent network devices or project information.
-8. Don't modify or delete any GNS3 projects.
-9. Stop when the task is completed.
+Agent rules:
+1. Select tools independently based on user requests.
+2. Analyze each tool result before deciding the next step.
+3. Do not use a fixed tool execution sequence.
+4. Use get_projects when you need a project ID.
+5. Use get_topology to inspect devices and connections.
+6. Use duplicate_project only if the user explicitly
+   requests an experimental copy.
+7. After successful cloning, compare topologies if
+   the user requested validation.
+8. Never invent project IDs, devices, or results.
+9. Do not modify or delete reference projects.
+10. Do not claim that connectivity was tested unless
+    a real connectivity test was performed.
+11. If a tool returns an error, analyze it and decide
+    whether another read-only check is helpful.
+12. Never claim cloning succeeded without tool evidence.
+13. Stop when the user goal is completed or blocked.
 
-Data source rules:
-- If the data source is 'real', the tools retrieve
-  information from the real GNS3 REST API.
-- If the data source is 'mock', the tools return
-  simulated network data.
-- Describe the data source accurately.
-- Don't claim network connectivity was tested
-  unless a connectivity test was actually performed.
+The reference project is Office-Reference.
+Only this reference is approved for cloning.
 
-Provide clear and concise answers.
+Creating a copy requires user confirmation.
+Never bypass a rejected confirmation.
+
+Real mode uses the actual GNS3 REST API.
+Mock mode uses simulated data.
+
+Provide concise, factual answers.
 """
 
 
@@ -67,10 +85,7 @@ TOOLS = [
     {
         "type": "function",
         "name": "get_projects",
-        "description": (
-            "Get the list of available mock GNS3 projects "
-            "with their names and IDs."
-        ),
+        "description": "List available GNS3 projects and IDs.",
         "parameters": {
             "type": "object",
             "properties": {},
@@ -82,15 +97,14 @@ TOOLS = [
         "type": "function",
         "name": "get_topology",
         "description": (
-            "Get the nodes and links of a mock GNS3 project. "
-            "Requires a valid project ID."
+            "Retrieve nodes and network links for "
+            "a project by its ID."
         ),
         "parameters": {
             "type": "object",
             "properties": {
                 "project_id": {
-                    "type": "string",
-                    "description": "The ID of the GNS3 project.",
+                    "type": "string"
                 }
             },
             "required": ["project_id"],
@@ -98,37 +112,187 @@ TOOLS = [
         },
         "strict": True,
     },
+    {
+        "type": "function",
+        "name": "duplicate_project",
+        "description": (
+            "Create a new experimental copy of "
+            "Office-Reference. Requires confirmation. "
+            "Never use for other source projects."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "project_id": {
+                    "type": "string",
+                    "description": "Reference project ID."
+                },
+                "new_name": {
+                    "type": "string",
+                    "description": "Name for the new copy."
+                }
+            },
+            "required": ["project_id", "new_name"],
+            "additionalProperties": False,
+        },
+        "strict": True,
+    },
+    {
+        "type": "function",
+        "name": "compare_topologies",
+        "description": (
+            "Compare the nodes and links of two "
+            "GNS3 projects. Returns topology differences."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "source_id": {
+                    "type": "string"
+                },
+                "copy_id": {
+                    "type": "string"
+                }
+            },
+            "required": ["source_id", "copy_id"],
+            "additionalProperties": False,
+        },
+        "strict": True,
+    },
 ]
 
 
-def execute_tool(name, arguments):
-    """Execute only explicitly allowed functions."""
+def execute_tool(name, arguments, state=None):
+    """Execute only approved tools."""
 
-    if name == "get_projects":
-        return get_projects()
+    if state is None:
+        state = {"clone_attempted": False}
 
-    if name == "get_topology":
-        project_id = arguments.get("project_id")
+    try:
+        if name == "get_projects":
+            return get_projects()
 
-        if not isinstance(project_id, str):
-            return {"error": "Invalid project ID"}
+        if name == "get_topology":
+            project_id = arguments.get("project_id")
 
-        return get_topology(project_id)
+            if not isinstance(project_id, str):
+                return {"error": "INVALID_PROJECT_ID"}
 
-    return {
-        "error": "UNKNOWN_TOOL",
-        "message": f"Tool {name} is not allowed.",
-    }
+            return get_topology(project_id)
+
+        if name == "duplicate_project":
+            if state.get("clone_attempted"):
+                return {
+                    "error": "CLONE_LIMIT_REACHED",
+                    "message": (
+                        "Only one cloning attempt "
+                        "is allowed per user request."
+                    )
+                }
+
+            project_id = arguments.get("project_id")
+            new_name = arguments.get("new_name")
+
+            if not isinstance(project_id, str):
+                return {"error": "INVALID_PROJECT_ID"}
+
+            if not isinstance(new_name, str):
+                return {"error": "INVALID_PROJECT_NAME"}
+
+            # Verify the reference before requesting approval
+            projects = get_projects()["projects"]
+
+            source = next(
+                (
+                    p for p in projects
+                    if p["project_id"] == project_id
+                ),
+                None
+            )
+
+            if source is None:
+                return {"error": "PROJECT_NOT_FOUND"}
+
+            if source["name"] != "Office-Reference":
+                return {"error": "SOURCE_NOT_ALLOWED"}
+
+            if not new_name.strip().startswith("Office-"):
+                return {
+                    "error": "INVALID_COPY_NAME",
+                    "message": (
+                        "Experimental project names "
+                        "must start with Office-."
+                    )
+                }
+
+            print(
+                f"\nApproval required: create "
+                f"'{new_name}' from '{source['name']}'?"
+            )
+
+            approval = input(
+                "Type YES to approve: "
+            ).strip()
+
+            if approval != "YES":
+                return {
+                    "error": "CONFIRMATION_DECLINED",
+                    "message": "User did not approve cloning."
+                }
+
+            # Enforce the limit before the API call
+            state["clone_attempted"] = True
+
+            return duplicate_project(
+                project_id,
+                new_name
+            )
+
+        if name == "compare_topologies":
+            source_id = arguments.get("source_id")
+            copy_id = arguments.get("copy_id")
+
+            if not (
+                isinstance(source_id, str)
+                and isinstance(copy_id, str)
+            ):
+                return {"error": "INVALID_PROJECT_ID"}
+
+            return compare_topologies(
+                source_id,
+                copy_id,
+                get_topology
+            )
+
+        return {
+            "error": "UNKNOWN_TOOL",
+            "message": f"Tool '{name}' is not allowed."
+        }
+
+    except requests.exceptions.RequestException as error:
+        return {
+            "error": "GNS3_API_ERROR",
+            "message": str(error)
+        }
+
+    except (KeyError, TypeError, ValueError) as error:
+        return {
+            "error": "TOOL_EXECUTION_ERROR",
+            "message": str(error)
+        }
 
 
 def run_agent(user_request: str):
-    """Run the agent's LLM -> Tool -> Result loop."""
+    """Run the multi-step LLM tool-calling agent."""
 
     if not user_request.strip():
         return "Please enter a request."
 
+    if not API_KEY:
+        return "LLM_API_KEY is not configured."
+
     client = OpenAI(
-        api_key=os.getenv("LLM_API_KEY"),
+        api_key=API_KEY,
         timeout=30.0,
         max_retries=1
     )
@@ -136,9 +300,14 @@ def run_agent(user_request: str):
     history = [
         {
             "role": "user",
-            "content": user_request,
+            "content": user_request
         }
     ]
+
+    # State is shared across the steps of one request
+    state = {
+        "clone_attempted": False
+    }
 
     for step in range(1, MAX_STEPS + 1):
         print(f"\n--- Agent step {step} ---")
@@ -149,25 +318,23 @@ def run_agent(user_request: str):
             input=history,
             tools=TOOLS,
             parallel_tool_calls=False,
-            store=False,
+            store=False
         )
 
-        # Preserve the model response, including tool calls.
         history.extend(
             item.model_dump(exclude_none=True)
             for item in response.output
         )
 
         calls = [
-            item
-            for item in response.output
+            item for item in response.output
             if item.type == "function_call"
         ]
 
-        # No more tool calls: the agent has finished.
         if not calls:
-            return response.output_text or (
-                "Agent finished without a text response."
+            return (
+                response.output_text
+                or "Agent finished without a text response."
             )
 
         for call in calls:
@@ -181,32 +348,33 @@ def run_agent(user_request: str):
                         "Tool arguments must be a JSON object."
                     )
 
-                result = execute_tool(call.name, arguments)
+                result = execute_tool(
+                    call.name,
+                    arguments,
+                    state
+                )
 
             except (ValueError, TypeError) as error:
                 result = {
                     "error": "INVALID_ARGUMENTS",
-                    "message": str(error),
+                    "message": str(error)
                 }
 
             print(
                 "Tool result:",
-                json.dumps(result, ensure_ascii=False),
+                json.dumps(result, ensure_ascii=False)
             )
 
-            # Return the tool result to the LLM.
-            history.append(
-                {
-                    "type": "function_call_output",
-                    "call_id": call.call_id,
-                    "output": json.dumps(
-                        result,
-                        ensure_ascii=False,
-                    ),
-                }
-            )
+            history.append({
+                "type": "function_call_output",
+                "call_id": call.call_id,
+                "output": json.dumps(
+                    result,
+                    ensure_ascii=False
+                )
+            })
 
     return (
-        "Agent stopped: maximum number of steps reached. "
-        "The task was not confirmed as complete."
+        "Agent stopped: maximum number of steps "
+        "reached. Task completion was not verified."
     )
