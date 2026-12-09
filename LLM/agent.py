@@ -6,7 +6,8 @@ from dotenv import load_dotenv
 from openai import OpenAI
 
 from GNS.topology_validation import compare_topologies
-
+from GNS.network_diagnostics import check_node_status
+from GNS.network_diagnostics import check_missing_links
 
 load_dotenv()
 
@@ -39,7 +40,6 @@ else:
     )
 
 print(f"GNS3 data source: {GNS3_MODE}")
-
 
 SYSTEM_PROMPT = f"""
 You are an AI agent for GNS3 network management.
@@ -78,8 +78,21 @@ Real mode uses the actual GNS3 REST API.
 Mock mode uses simulated data.
 
 Provide concise, factual answers.
-"""
 
+Network diagnostics rules:
+- Use check_node_status when device health or
+  operational status needs to be inspected.
+- Use check_missing_links to diagnose connection
+  differences between a reference and a copy.
+- Analyze diagnostic outputs before proposing actions.
+- A stopped node doesn't prove a missing connection.
+- Don't claim ping connectivity was verified
+  from topology data alone.
+- Diagnostic tools are read-only.
+- Don't repair network problems unless an approved
+  repair tool is explicitly available.
+
+"""
 
 TOOLS = [
     {
@@ -159,6 +172,49 @@ TOOLS = [
         },
         "strict": True,
     },
+    {
+        "type": "function",
+        "name": "check_node_status",
+        "description": (
+            "Inspect device status in a GNS3 project. "
+            "Read-only. Reports stopped and unknown nodes."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "project_id": {
+                    "type": "string"
+                }
+            },
+            "required": ["project_id"],
+            "additionalProperties": False,
+        },
+        "strict": True,
+    },
+    {
+        "type": "function",
+        "name": "check_missing_links",
+        "description": (
+            "Diagnose missing network connections "
+            "between a reference project and its copy. "
+            "Read-only; does not repair any links."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "source_id": {
+                    "type": "string"
+                },
+                "copy_id": {
+                    "type": "string"
+                }
+            },
+            "required": ["source_id", "copy_id"],
+            "additionalProperties": False,
+        },
+        "strict": True,
+    },
+
 ]
 
 
@@ -252,12 +308,39 @@ def execute_tool(name, arguments, state=None):
             copy_id = arguments.get("copy_id")
 
             if not (
-                isinstance(source_id, str)
-                and isinstance(copy_id, str)
+                    isinstance(source_id, str)
+                    and isinstance(copy_id, str)
             ):
                 return {"error": "INVALID_PROJECT_ID"}
 
             return compare_topologies(
+                source_id,
+                copy_id,
+                get_topology
+            )
+
+        if name == "check_node_status":
+            project_id = arguments.get("project_id")
+
+            if not isinstance(project_id, str):
+                return {"error": "INVALID_PROJECT_ID"}
+
+            return check_node_status(
+                project_id,
+                get_topology
+            )
+
+        if name == "check_missing_links":
+            source_id = arguments.get("source_id")
+            copy_id = arguments.get("copy_id")
+
+            if not (
+                    isinstance(source_id, str)
+                    and isinstance(copy_id, str)
+            ):
+                return {"error": "INVALID_PROJECT_ID"}
+
+            return check_missing_links(
                 source_id,
                 copy_id,
                 get_topology
@@ -332,8 +415,8 @@ def run_agent(user_request: str):
 
         if not calls:
             return (
-                response.output_text
-                or "Agent finished without a text response."
+                    response.output_text
+                    or "Agent finished without a text response."
             )
 
         for call in calls:
