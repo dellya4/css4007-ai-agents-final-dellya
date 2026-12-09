@@ -25,6 +25,7 @@ if GNS3_MODE == "real":
         get_projects,
         get_topology,
         duplicate_project,
+        restore_missing_link,
     )
 
 elif GNS3_MODE == "mock":
@@ -32,6 +33,7 @@ elif GNS3_MODE == "mock":
         get_projects,
         get_topology,
         duplicate_project,
+        restore_missing_link,
     )
 
 else:
@@ -67,6 +69,12 @@ Agent rules:
     whether another read-only check is helpful.
 12. Never claim cloning succeeded without tool evidence.
 13. Stop when the user goal is completed or blocked.
+14. If a tool returns REPAIR_DECLINED, clearly state
+  that the user declined the repair.
+15. Don't describe a user-declined operation as a
+  system failure.
+16. If no repair was performed, state that the
+  experimental network remains unchanged.
 
 The reference project is Office-Reference.
 Only this reference is approved for cloning.
@@ -77,7 +85,18 @@ Never bypass a rejected confirmation.
 Real mode uses the actual GNS3 REST API.
 Mock mode uses simulated data.
 
-Provide concise, factual answers.
+Provide concise, factual answers
+
+Approval and recovery behavior:
+- If the user explicitly requests a repair after approval,
+  select restore_missing_link once diagnostics confirm
+  that exactly one connection is missing.
+- The restore_missing_link tool handles user confirmation.
+- Don't ask for confirmation in a final text response
+  when a confirmation-enabled tool is available.
+- Never interpret a plain YES in a new request as
+  authorization to modify a network.
+- If confirmation is declined, don't retry the repair.
 
 Network diagnostics rules:
 - Use check_node_status when device health or
@@ -91,6 +110,19 @@ Network diagnostics rules:
 - Diagnostic tools are read-only.
 - Don't repair network problems unless an approved
   repair tool is explicitly available.
+
+
+Network recovery rules:
+- Diagnose the network before proposing a repair.
+- Use restore_missing_link only for approved experimental copies.
+- Never repair the reference network.
+- Never bypass user confirmation.
+- If repair is declined, stop attempting modifications.
+- After a successful repair, independently call
+  compare_topologies to verify the final state.
+- Report whether the final topology matches the reference.
+- Don't claim ping connectivity was tested from a link repair.
+- Stop and explain the problem if the repair is blocked.
 
 """
 
@@ -214,6 +246,32 @@ TOOLS = [
         },
         "strict": True,
     },
+    {
+        "type": "function",
+        "name": "restore_missing_link",
+        "description": (
+            "Restore exactly one missing Ethernet connection "
+            "in an approved experimental GNS3 copy. "
+            "Use only after diagnosing the difference. "
+            "Requires explicit user confirmation."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "source_id": {
+                    "type": "string",
+                    "description": "Reference project ID."
+                },
+                "copy_id": {
+                    "type": "string",
+                    "description": "Experimental copy ID."
+                }
+            },
+            "required": ["source_id", "copy_id"],
+            "additionalProperties": False,
+        },
+        "strict": True,
+    },
 
 ]
 
@@ -222,7 +280,10 @@ def execute_tool(name, arguments, state=None):
     """Execute only approved tools."""
 
     if state is None:
-        state = {"clone_attempted": False}
+        state = {
+            "clone_attempted": False,
+            "repair_attempted": False
+        }
 
     try:
         if name == "get_projects":
@@ -346,6 +407,85 @@ def execute_tool(name, arguments, state=None):
                 get_topology
             )
 
+        if name == "restore_missing_link":
+            if state.get("repair_attempted"):
+                return {
+                    "error": "REPAIR_LIMIT_REACHED",
+                    "message": "Only one repair attempt per request."
+                }
+
+            source_id = arguments.get("source_id")
+            copy_id = arguments.get("copy_id")
+
+            if not (
+                    isinstance(source_id, str)
+                    and isinstance(copy_id, str)
+            ):
+                return {"error": "INVALID_PROJECT_ID"}
+
+            if source_id == copy_id:
+                return {"error": "SAME_PROJECT"}
+
+            # Preflight checks before asking for approval.
+            projects = {
+                p["project_id"]: p["name"]
+                for p in get_projects()["projects"]
+            }
+
+            if projects.get(source_id) != "Office-Reference":
+                return {"error": "INVALID_REFERENCE"}
+
+            if copy_id not in projects:
+                return {"error": "PROJECT_NOT_FOUND"}
+
+            if projects[copy_id] == "Office-Reference":
+                return {"error": "REFERENCE_PROTECTED"}
+
+            diagnostics = check_missing_links(
+                source_id, copy_id, get_topology
+            )
+
+            if "error" in diagnostics:
+                return diagnostics
+
+            if not diagnostics["repair_needed"]:
+                return {
+                    "error": "NO_REPAIR_NEEDED",
+                    "message": "No missing links were found."
+                }
+
+            if (
+                    diagnostics["missing_links_count"] != 1
+                    or len(diagnostics["missing_links"]) != 1
+                    or diagnostics["missing_nodes"]
+                    or diagnostics["extra_nodes"]
+                    or diagnostics["extra_links"]
+            ):
+                return {"error": "UNSUPPORTED_RECOVERY"}
+
+            link = diagnostics["missing_links"][0]
+
+            print(
+                "\nRepair approval required:\n"
+                f"Project: {projects[copy_id]} ({copy_id})\n"
+                f"Restore: {link['source']}:{link['source_port']} "
+                f"<-> {link['target']}:{link['target_port']}"
+            )
+
+            state["repair_attempted"] = True
+
+            approval = input(
+                "Type YES to approve repair: "
+            ).strip()
+
+            if approval != "YES":
+                return {
+                    "error": "REPAIR_DECLINED",
+                    "message": "User declined the repair."
+                }
+
+            return restore_missing_link(source_id, copy_id)
+
         return {
             "error": "UNKNOWN_TOOL",
             "message": f"Tool '{name}' is not allowed."
@@ -388,7 +528,8 @@ def run_agent(user_request: str):
 
     # State is shared across the steps of one request
     state = {
-        "clone_attempted": False
+        "clone_attempted": False,
+        "repair_attempted": False
     }
 
     for step in range(1, MAX_STEPS + 1):

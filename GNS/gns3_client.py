@@ -1,9 +1,9 @@
-
 import os
 import requests
 
 from requests.auth import HTTPBasicAuth
 from dotenv import load_dotenv
+from GNS.topology_validation import compare_topologies
 
 load_dotenv()
 
@@ -223,3 +223,183 @@ def duplicate_project(project_id: str, new_name: str):
         "copy_project_id": copy_id,
         "message": "Experimental copy created successfully."
     }
+
+
+def restore_missing_link(source_id: str, copy_id: str):
+    """Restore one missing link in an approved GNS3 copy."""
+
+    approved = {
+        value.strip()
+        for value in os.getenv(
+            "GNS3_RECOVERY_PROJECT_IDS", ""
+        ).split(",")
+        if value.strip()
+    }
+
+    if not isinstance(source_id, str) or not isinstance(copy_id, str):
+        return {"error": "INVALID_PROJECT_ID"}
+
+    if source_id == copy_id:
+        return {"error": "SAME_PROJECT"}
+
+    if copy_id not in approved:
+        return {"error": "RECOVERY_NOT_ALLOWED"}
+
+    projects = {
+        p["project_id"]: p["name"]
+        for p in get_projects()["projects"]
+    }
+
+    if projects.get(source_id) != "Office-Reference":
+        return {"error": "INVALID_REFERENCE"}
+
+    if copy_id not in projects:
+        return {"error": "PROJECT_NOT_FOUND"}
+
+    if projects[copy_id] == "Office-Reference":
+        return {"error": "REFERENCE_PROTECTED"}
+
+    comparison = compare_topologies(
+        source_id, copy_id, get_topology
+    )
+
+    if "error" in comparison:
+        return comparison
+
+    differences = comparison["differences"]
+    missing = differences["missing_links"]
+
+    if (
+        len(missing) != 1
+        or missing[0]["count"] != 1
+        or differences["missing_nodes"]
+        or differences["extra_nodes"]
+        or differences["extra_links"]
+    ):
+        return {
+            "error": "UNSUPPORTED_RECOVERY",
+            "message": (
+                "Recovery requires exactly one missing "
+                "link and no other topology differences."
+            )
+        }
+
+    expected = missing[0]
+
+    # Read full GNS3 metadata only for the repair operation.
+    source_nodes = gns3_get(
+        f"/v2/projects/{source_id}/nodes"
+    )
+    source_links = gns3_get(
+        f"/v2/projects/{source_id}/links"
+    )
+    copy_nodes = gns3_get(
+        f"/v2/projects/{copy_id}/nodes"
+    )
+    copy_links = gns3_get(
+        f"/v2/projects/{copy_id}/links"
+    )
+
+    source_by_id = {
+        n["node_id"]: n for n in source_nodes
+    }
+
+    def endpoint_signature(endpoint):
+        node = source_by_id[endpoint["node_id"]]
+        return (node["name"], endpoint["port_number"])
+
+    wanted = {
+        (expected["source"], expected["source_port"]),
+        (expected["target"], expected["target_port"])
+    }
+
+    candidates = []
+
+    for link in source_links:
+        endpoints = link.get("nodes", [])
+        if len(endpoints) != 2:
+            continue
+
+        if {
+            endpoint_signature(e)
+            for e in endpoints
+        } == wanted:
+            candidates.append(endpoints)
+
+    if len(candidates) != 1:
+        return {"error": "REFERENCE_LINK_NOT_UNIQUE"}
+
+    source_endpoints = candidates[0]
+    copy_by_name = {}
+
+    for node in copy_nodes:
+        copy_by_name.setdefault(node["name"], []).append(node)
+
+    new_endpoints = []
+
+    for endpoint in source_endpoints:
+        original = source_by_id[endpoint["node_id"]]
+        matches = copy_by_name.get(original["name"], [])
+
+        if len(matches) != 1:
+            return {"error": "COPY_NODE_NOT_UNIQUE"}
+
+        copy_node = matches[0]
+
+        if copy_node["node_type"] != original["node_type"]:
+            return {"error": "NODE_TYPE_MISMATCH"}
+
+        if (
+            copy_node.get("status") not in ("stopped", "suspended")
+            and copy_node["node_type"] != "ethernet_switch"
+        ):
+            return {"error": "STOP_COPY_NODES_FIRST"}
+
+        adapter = endpoint["adapter_number"]
+        port = endpoint["port_number"]
+
+        supported_ports = {
+            (p["adapter_number"], p["port_number"])
+            for p in copy_node.get("ports", [])
+        }
+
+        if (adapter, port) not in supported_ports:
+            return {"error": "PORT_NOT_AVAILABLE"}
+
+        for existing_link in copy_links:
+            for used in existing_link.get("nodes", []):
+                if (
+                    used["node_id"] == copy_node["node_id"]
+                    and used["adapter_number"] == adapter
+                    and used["port_number"] == port
+                ):
+                    return {"error": "PORT_ALREADY_OCCUPIED"}
+
+        new_endpoints.append({
+            "node_id": copy_node["node_id"],
+            "adapter_number": adapter,
+            "port_number": port
+        })
+
+    response = requests.post(
+        f"{GNS3_URL}/v2/projects/{copy_id}/links",
+        json={"nodes": new_endpoints},
+        auth=auth,
+        timeout=30
+    )
+
+    response.raise_for_status()
+    created = response.json()
+
+    verification = compare_topologies(
+        source_id, copy_id, get_topology
+    )
+
+    return {
+        "success": verification.get("match") is True,
+        "link_id": created.get("link_id"),
+        "project_id": copy_id,
+        "restored_link": expected,
+        "verification": verification
+    }
+

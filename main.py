@@ -4,7 +4,7 @@ from LLM.agent import run_agent
 def main():
     print("=" * 50)
     print("AI-Powered GNS3 Network Agent")
-    print("Week 11 - Initial LLM Integration")
+    print("Agentic Network Cloning, Diagnostics and Recovery")
     print("=" * 50)
     print("Type 'exit' to quit.\n")
 
