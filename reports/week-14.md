@@ -190,3 +190,41 @@ The system rejects the modification after the user declines approval.
 All 38 tests passed successfully
 
 ![Automated Tests](images/week-14/pytest-results.jpg)
+
+## Selected Recent Research Paper
+
+**Title:** TPS-Bench: Evaluating AI Agents' Tool Planning & Scheduling Abilities in Compounding Tasks
+
+**Authors:** Hanwen Xu, Xuyao Huang, Yuzhe Liu, Kai Yu, Zhijie Deng
+
+**Year:** 2025
+
+**Source:** https://arxiv.org/abs/2511.01527
+
+### Research Summary
+
+This paper introduces TPS-Bench, a benchmark designed to evaluate LLM agents that must plan and schedule multiple tool calls to complete complex tasks.
+
+The research investigates tool selection, execution order, task completion, and efficiency in multi-tool agent workflows.
+
+### Relevance to My Project
+
+My project uses an LLM agent to interact with the GNS3 REST API through multiple tools.
+
+The agent must select appropriate tools, interpret execution results, and determine the next action.
+
+For example, network recovery involves discovering a project, diagnosing a topology mismatch, restoring a missing link after approval, and verifying the final network state.
+
+The selected paper is relevant because it focuses on the planning and execution challenges of multi-tool agents.
+
+### Planned Application
+
+The research will inform the evaluation of my agent, especially:
+
+- Tool selection and execution order.
+- Successful completion of multi-step tasks.
+- Number of tool calls required.
+- Error handling during tool execution.
+- Overall execution efficiency.
+
+The implementation does not reproduce the TPS-Bench benchmark. Instead, its evaluation concepts will help design project-specific tests for GNS3 workflows.

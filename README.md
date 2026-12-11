@@ -134,21 +134,29 @@ Students must complete:
 
 ### Project Title
 
-Name of the proposed application.
+Project Title: AI-Powered GNS3 Network Cloning and Validation Agent
 
 ### Problem Description
 
-What problem does the application solve?
+Network administrators and cybersecurity specialists often need to test network changes in isolated environments before applying them to production infrastructure.
 
-Why is this problem important?
+Manually creating experimental networks, inspecting connections, comparing configurations, and identifying topology errors can be time-consuming and error-prone.
+
+This project addresses these challenges by developing an LLM-powered agent that interacts with GNS3 through its REST API.
+
+The agent can inspect network projects, create experimental copies, diagnose structural differences, and restore missing connections with user approval.
 
 ### Target Users
 
-Who will use the application?
+- Network administrators who need experimental network environments.
+
+- Cybersecurity specialists preparing isolated network laboratories.
+
+- Students and instructors working with computer networks.
+
+- IT teams testing network topology changes.
 
 ### Selected Difficulty
-
-D, C, or A.
 
 ### Expected Functionality
 
