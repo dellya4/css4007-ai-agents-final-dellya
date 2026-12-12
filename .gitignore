@@ -19,3 +19,6 @@ data/*.db
 data/*.db-journal
 data/*.db-wal
 data/*.db-shm
+
+# Generated execution reports
+reports/generated/*.md

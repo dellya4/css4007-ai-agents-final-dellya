@@ -207,3 +207,26 @@ class ExecutionLogger:
             """, (run_id,)).fetchall()
 
         return [dict(row) for row in rows]
+
+
+    def get_recent_runs(self, limit=10):
+        """
+        Return recent agent executions from SQLite.
+        """
+
+        limit = int(limit)
+
+        if limit < 1:
+            raise ValueError(
+                "Limit must be greater than zero."
+            )
+
+        with self._connect() as connection:
+            rows = connection.execute("""
+                SELECT *
+                FROM runs
+                ORDER BY started_at DESC
+                LIMIT ?
+            """, (limit,)).fetchall()
+
+        return [dict(row) for row in rows]

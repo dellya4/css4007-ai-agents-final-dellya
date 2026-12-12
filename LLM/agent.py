@@ -12,6 +12,7 @@ from GNS.network_diagnostics import check_node_status
 from GNS.network_diagnostics import check_missing_links
 from LLM.session_memory import SessionMemory
 from LLM.execution_logger import ExecutionLogger
+from LLM.task_tracking import TaskTracker
 
 load_dotenv()
 
@@ -527,12 +528,6 @@ def run_agent(
     user_request: str,
     memory: SessionMemory | None = None
 ):
-    logger = ExecutionLogger()
-
-    run_id = logger.start_run(GNS3_MODE)
-
-    print(f"\nRun ID: {run_id}")
-
     if not user_request.strip():
         return "Please enter a request."
 
@@ -541,6 +536,14 @@ def run_agent(
 
     if memory is None:
         memory = SessionMemory()
+
+    logger = ExecutionLogger()
+
+    run_id = logger.start_run(GNS3_MODE)
+
+    tracker = TaskTracker()
+
+    print(f"\nRun ID: {run_id}")
 
     client = OpenAI(
         api_key=API_KEY,
@@ -586,9 +589,16 @@ def run_agent(
             ]
 
             if not calls:
+                final_status = tracker.complete()
+
                 logger.finish_run(
                     run_id,
-                    status="completed"
+                    status=final_status,
+                    error_code=tracker.get_error_code()
+                )
+
+                print(
+                    f"Task status: {final_status.upper()}"
                 )
 
                 return (
@@ -638,6 +648,8 @@ def run_agent(
                     duration_ms=duration_ms
                 )
 
+                tracker.record_tool_result(result)
+
                 print(
                     "Tool result:",
                     json.dumps(result, ensure_ascii=False)
@@ -656,13 +668,30 @@ def run_agent(
 
                 memory.add_tool_items([tool_output])
 
+
     except Exception:
+
+        tracker.fail("AGENT_EXECUTION_FAILED")
+
         logger.finish_run(
-        run_id,
-        status="failed",
-        error_code="MAX_STEPS_REACHED"
+            run_id,
+            status=tracker.get_status(),
+            error_code=tracker.get_error_code()
         )
+
         raise
+
+    tracker.fail("MAX_STEPS_REACHED")
+
+    logger.finish_run(
+        run_id,
+        status=tracker.get_status(),
+        error_code=tracker.get_error_code()
+    )
+
+    print(
+        f"Task status: {tracker.get_status().upper()}"
+    )
 
     return (
         "Agent stopped: maximum number of steps "
