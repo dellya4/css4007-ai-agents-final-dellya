@@ -8,6 +8,7 @@ from openai import OpenAI
 from GNS.topology_validation import compare_topologies
 from GNS.network_diagnostics import check_node_status
 from GNS.network_diagnostics import check_missing_links
+from LLM.session_memory import SessionMemory
 
 load_dotenv()
 
@@ -123,6 +124,21 @@ Network recovery rules:
 - Report whether the final topology matches the reference.
 - Don't claim ping connectivity was tested from a link repair.
 - Stop and explain the problem if the repair is blocked.
+
+Session memory rules:
+- Use previous conversation context to understand
+  follow-up requests and references to projects.
+- Resolve phrases such as "this project", "the copy",
+  or "it" using the available conversation history.
+- Don't invent missing project information.
+- If several projects match the user's request,
+  ask for clarification.
+- Previous conversation context does not grant
+  permission to modify network infrastructure.
+- Every cloning and recovery operation must use
+  its own tool-level confirmation.
+- A previous YES is not authorization for
+  future network modifications.
 
 """
 
@@ -504,8 +520,10 @@ def execute_tool(name, arguments, state=None):
         }
 
 
-def run_agent(user_request: str):
-    """Run the multi-step LLM tool-calling agent."""
+def run_agent(
+    user_request: str,
+    memory: SessionMemory | None = None
+):
 
     if not user_request.strip():
         return "Please enter a request."
@@ -513,18 +531,18 @@ def run_agent(user_request: str):
     if not API_KEY:
         return "LLM_API_KEY is not configured."
 
+    if memory is None:
+        memory = SessionMemory()
+
     client = OpenAI(
         api_key=API_KEY,
         timeout=30.0,
         max_retries=1
     )
 
-    history = [
-        {
-            "role": "user",
-            "content": user_request
-        }
-    ]
+    memory.add_user_message(user_request)
+
+    history = memory.get_history()
 
     # State is shared across the steps of one request
     state = {
@@ -544,10 +562,14 @@ def run_agent(user_request: str):
             store=False
         )
 
-        history.extend(
+        output_items = [
             item.model_dump(exclude_none=True)
             for item in response.output
-        )
+        ]
+
+        history.extend(output_items)
+
+        memory.add_tool_items(output_items)
 
         calls = [
             item for item in response.output
@@ -588,14 +610,18 @@ def run_agent(user_request: str):
                 json.dumps(result, ensure_ascii=False)
             )
 
-            history.append({
+            tool_output = {
                 "type": "function_call_output",
                 "call_id": call.call_id,
                 "output": json.dumps(
                     result,
                     ensure_ascii=False
                 )
-            })
+            }
+
+            history.append(tool_output)
+
+            memory.add_tool_items([tool_output])
 
     return (
         "Agent stopped: maximum number of steps "
