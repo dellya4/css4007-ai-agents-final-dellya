@@ -1,5 +1,7 @@
 import json
 import os
+import time
+
 
 import requests
 from dotenv import load_dotenv
@@ -9,6 +11,7 @@ from GNS.topology_validation import compare_topologies
 from GNS.network_diagnostics import check_node_status
 from GNS.network_diagnostics import check_missing_links
 from LLM.session_memory import SessionMemory
+from LLM.execution_logger import ExecutionLogger
 
 load_dotenv()
 
@@ -524,6 +527,11 @@ def run_agent(
     user_request: str,
     memory: SessionMemory | None = None
 ):
+    logger = ExecutionLogger()
+
+    run_id = logger.start_run(GNS3_MODE)
+
+    print(f"\nRun ID: {run_id}")
 
     if not user_request.strip():
         return "Please enter a request."
@@ -550,78 +558,111 @@ def run_agent(
         "repair_attempted": False
     }
 
-    for step in range(1, MAX_STEPS + 1):
-        print(f"\n--- Agent step {step} ---")
+    try:
+        for step in range(1, MAX_STEPS + 1):
+            print(f"\n--- Agent step {step} ---")
 
-        response = client.responses.create(
-            model=MODEL,
-            instructions=SYSTEM_PROMPT,
-            input=history,
-            tools=TOOLS,
-            parallel_tool_calls=False,
-            store=False
-        )
-
-        output_items = [
-            item.model_dump(exclude_none=True)
-            for item in response.output
-        ]
-
-        history.extend(output_items)
-
-        memory.add_tool_items(output_items)
-
-        calls = [
-            item for item in response.output
-            if item.type == "function_call"
-        ]
-
-        if not calls:
-            return (
-                    response.output_text
-                    or "Agent finished without a text response."
+            response = client.responses.create(
+                model=MODEL,
+                instructions=SYSTEM_PROMPT,
+                input=history,
+                tools=TOOLS,
+                parallel_tool_calls=False,
+                store=False
             )
 
-        for call in calls:
-            print(f"LLM selected: {call.name}")
+            output_items = [
+                item.model_dump(exclude_none=True)
+                for item in response.output
+            ]
 
-            try:
-                arguments = json.loads(call.arguments)
+            history.extend(output_items)
 
-                if not isinstance(arguments, dict):
-                    raise ValueError(
-                        "Tool arguments must be a JSON object."
+            memory.add_tool_items(output_items)
+
+            calls = [
+                item for item in response.output
+                if item.type == "function_call"
+            ]
+
+            if not calls:
+                logger.finish_run(
+                    run_id,
+                    status="completed"
+                )
+
+                return (
+                        response.output_text
+                        or "Agent finished without a text response."
+                )
+
+            for call in calls:
+
+                print(f"LLM selected: {call.name}")
+
+                started = time.perf_counter()
+
+                try:
+                    arguments = json.loads(call.arguments)
+
+                    if not isinstance(arguments, dict):
+                        raise ValueError(
+                            "Tool arguments must be a JSON object."
+                        )
+
+                    result = execute_tool(
+                        call.name,
+                        arguments,
+                        state
                     )
 
-                result = execute_tool(
-                    call.name,
-                    arguments,
-                    state
+                except (ValueError, TypeError) as error:
+                    result = {
+                        "error": "INVALID_ARGUMENTS"
+                    }
+
+                except Exception:
+                    result = {
+                        "error": "TOOL_EXECUTION_FAILED"
+                    }
+
+                duration_ms = (
+                                      time.perf_counter() - started
+                              ) * 1000
+
+                logger.log_tool(
+                    run_id=run_id,
+                    step=step,
+                    tool_name=call.name,
+                    result=result,
+                    duration_ms=duration_ms
                 )
 
-            except (ValueError, TypeError) as error:
-                result = {
-                    "error": "INVALID_ARGUMENTS",
-                    "message": str(error)
+                print(
+                    "Tool result:",
+                    json.dumps(result, ensure_ascii=False)
+                )
+
+                tool_output = {
+                    "type": "function_call_output",
+                    "call_id": call.call_id,
+                    "output": json.dumps(
+                        result,
+                        ensure_ascii=False
+                    )
                 }
 
-            print(
-                "Tool result:",
-                json.dumps(result, ensure_ascii=False)
-            )
+                history.append(tool_output)
 
-            tool_output = {
-                "type": "function_call_output",
-                "call_id": call.call_id,
-                "output": json.dumps(
-                    result,
-                    ensure_ascii=False
-                )
-            }
+                memory.add_tool_items([tool_output])
 
-            history.append(tool_output)
-
-            memory.add_tool_items([tool_output])
+    except Exception:
+        logger.finish_run(
+        run_id,
+        status="failed",
+        error_code="MAX_STEPS_REACHED"
+        )
+        raise
 
     return (
         "Agent stopped: maximum number of steps "

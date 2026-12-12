@@ -13,3 +13,9 @@ Thumbs.db
 .private/
 *.pem
 *.key
+
+# Local execution logs
+data/*.db
+data/*.db-journal
+data/*.db-wal
+data/*.db-shm
