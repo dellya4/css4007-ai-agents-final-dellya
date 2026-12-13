@@ -158,56 +158,578 @@ The agent can inspect network projects, create experimental copies, diagnose str
 
 ### Selected Difficulty
 
+**A — Advanced**
+
+This project was developed at the Advanced difficulty level.
+
+It uses an LLM-powered agent that independently selects tools, analyzes tool results, and performs multi-step tasks.
+
+The project includes tool permission policies, user approval for network modifications, execution limits, error handling, session memory, task tracking, and execution logging.
+
+The agent interacts with both simulated and real GNS3 environments.
+
 ### Expected Functionality
 
-List the application's main features.
+The application is designed to support the following features:
+
+1. **GNS3 Project Discovery**
+   - Retrieve available GNS3 projects.
+   - Identify projects by name and ID.
+
+2. **Network Topology Inspection**
+   - Retrieve network devices and connections.
+   - Display topology information in a structured format.
+
+3. **Experimental Network Cloning**
+   - Create an experimental copy of the approved reference project.
+   - Require explicit user confirmation before cloning.
+
+4. **Topology Comparison**
+   - Compare a reference project with an experimental copy.
+   - Detect missing or extra nodes and connections.
+   - Ignore differences in automatically generated node identifiers.
+
+5. **Network Diagnostics**
+   - Inspect device operational states.
+   - Identify missing network connections.
+   - Provide diagnostic results without modifying the network.
+
+6. **Controlled Network Recovery**
+   - Restore one missing connection in an approved experimental project.
+   - Require explicit user confirmation.
+   - Verify the topology after recovery.
+
+7. **LLM-Based Tool Selection**
+   - Interpret user requests written in natural language.
+   - Independently select appropriate tools.
+   - Use tool results to determine the next action.
+
+8. **Session Memory**
+   - Remember previous messages during one CLI session.
+   - Support follow-up questions.
+   - Allow users to clear conversation history.
+
+9. **Execution Monitoring**
+   - Generate a unique identifier for each agent request.
+   - Record tool execution metadata in SQLite.
+   - Track execution status and errors.
+
+10. **Report Generation**
+    - Retrieve previous execution records.
+    - Generate Markdown reports containing execution details.
+
+The application supports both Mock Mode and Real GNS3 Mode.
 
 ### Proposed Functions
 
-Students must provide a preliminary function specification.
+The following functions define the main application functionality.
 
-Example:
+#### 1. get_projects()
+
+**Purpose:** Retrieve available GNS3 projects.
+
+**Input:** No parameters.
+
+**Expected Output:** A structured list containing project names and identifiers.
+
+**Dependencies:**
+- Python.
+- GNS3 REST API in Real Mode.
+- Simulated project data in Mock Mode.
 
 ```python
-def search_papers(query: str) -> list:
+def get_projects() -> dict:
     """
-    Searches for scientific papers.
+    Return available GNS3 projects.
     """
 ```
 
-For each function describe:
+#### 2. get_topology()
 
-- Name.
-- Purpose.
-- Input.
-- Expected output.
-- Dependencies.
+**Purpose:** Retrieve the network topology of a selected project.
+
+**Input:** `project_id` — identifier of the GNS3 project.
+
+**Expected Output:** Structured information about network nodes, connections, and available device properties.
+
+**Dependencies:**
+- GNS3 REST API or mock data.
+- Existing GNS3 project.
+
+```python
+def get_topology(project_id: str) -> dict:
+    """
+    Return nodes and links for a GNS3 project.
+    """
+```
+
+#### 3. duplicate_project()
+
+**Purpose:** Create an experimental copy of the approved reference project.
+
+**Input:**
+- `source_id` — source project identifier.
+- `new_name` — name of the experimental copy.
+
+**Expected Output:** Information about the newly created project or an error explaining why cloning was rejected.
+
+**Dependencies:**
+- GNS3 REST API or mock implementation.
+- Existing source project.
+- Project permission checks.
+- User confirmation.
+
+```python
+def duplicate_project(
+    source_id: str,
+    new_name: str
+) -> dict:
+    """
+    Create an experimental copy of a GNS3 project.
+    """
+```
+
+#### 4. compare_topologies()
+
+**Purpose:** Compare the structure of two GNS3 projects.
+
+**Input:**
+- `source_id` — reference project identifier.
+- `copy_id` — experimental project identifier.
+- `fetch_topology` — function used to retrieve topology data.
+
+**Expected Output:**
+- Whether the topologies match.
+- Node and link counts.
+- Missing nodes and connections.
+- Extra nodes and connections.
+
+**Dependencies:**
+- Topology retrieval function.
+- Topology normalization and comparison logic.
+
+```python
+def compare_topologies(
+    source_id: str,
+    copy_id: str,
+    fetch_topology
+) -> dict:
+    """
+    Compare reference and experimental network topologies.
+    """
+```
+
+#### 5. check_node_status()
+
+**Purpose:** Inspect the operational states of network devices.
+
+**Input:**
+- `project_id` — selected project identifier.
+- `fetch_topology` — topology retrieval function.
+
+**Expected Output:** Device names and their reported operational states.
+
+**Dependencies:**
+- GNS3 topology information.
+- Network diagnostics module.
+
+```python
+def check_node_status(
+    project_id: str,
+    fetch_topology
+) -> dict:
+    """
+    Inspect device statuses in a GNS3 project.
+    """
+```
+
+#### 6. check_missing_links()
+
+**Purpose:** Identify missing network connections between two topologies.
+
+**Input:**
+- `source_id` — reference project identifier.
+- `copy_id` — experimental project identifier.
+- `fetch_topology` — topology retrieval function.
+
+**Expected Output:**
+- Missing link count.
+- Missing connection details.
+- Extra connections, if present.
+- Information about whether recovery may be needed.
+
+**Dependencies:**
+- Topology comparison module.
+- Network diagnostics module.
+
+```python
+def check_missing_links(
+    source_id: str,
+    copy_id: str,
+    fetch_topology
+) -> dict:
+    """
+    Identify missing links in an experimental topology.
+    """
+```
+
+#### 7. restore_missing_link()
+
+**Purpose:** Restore one missing network connection in an approved experimental project.
+
+**Input:**
+- `source_id` — reference project identifier.
+- `copy_id` — experimental project identifier.
+
+**Expected Output:**
+- Recovery success or failure.
+- Information about the restored connection.
+- Topology verification result.
+
+**Dependencies:**
+- GNS3 REST API or mock implementation.
+- Topology validation.
+- Project permission checks.
+- User confirmation.
+- Port availability checks in Real Mode.
+
+```python
+def restore_missing_link(
+    source_id: str,
+    copy_id: str
+) -> dict:
+    """
+    Restore one missing connection in an approved
+    experimental GNS3 project.
+    """
+```
+
+#### 8. run_agent()
+
+**Purpose:** Process a user request through the LLM agent.
+
+**Input:**
+- `user_request` — natural-language instruction.
+- `memory` — optional SessionMemory object.
+
+**Expected Output:** A final response based on tool results and the agent's decisions.
+
+**Dependencies:**
+- OpenAI API.
+- Agent tool definitions.
+- Session Memory.
+- Execution Logger.
+- Task Tracker.
+- GNS3 integration modules.
+
+```python
+def run_agent(
+    user_request: str,
+    memory=None
+) -> str:
+    """
+    Execute an LLM-powered agent workflow.
+    """
+```
+
+#### 9. generate_report()
+
+**Purpose:** Generate an execution report using previously recorded SQLite data.
+
+**Input:**
+- `run_id` — identifier of an agent execution.
+- `logger` — optional ExecutionLogger instance.
+
+**Expected Output:** A Markdown-formatted execution report.
+
+**Dependencies:**
+- SQLite execution records.
+- ExecutionLogger.
+- Report generator module.
+
+```python
+def generate_report(
+    run_id: str,
+    logger=None
+) -> str:
+    """
+    Generate a Markdown report for an agent execution.
+    """
+```
 
 ### Proposed Agent Tools
 
-For C and A levels, identify which functions will be exposed as LLM-callable tools.
+The application exposes seven functions as LLM-callable tools.
 
-Explain why the agent needs each tool.
+| Tool                   | Why the Agent Needs It                                                                |
+|------------------------|---------------------------------------------------------------------------------------|
+| `get_projects`         | To discover projects and obtain their identifiers before performing other operations. |
+| `get_topology`         | To inspect network devices and connections.                                           |
+| `duplicate_project`    | To create experimental copies when explicitly requested by the user.                  |
+| `compare_topologies`   | To verify whether two network topologies match.                                       |
+| `check_node_status`    | To inspect reported device states during diagnostics.                                 |
+| `check_missing_links`  | To identify missing network connections.                                              |
+| `restore_missing_link` | To repair one supported missing connection after explicit approval.                   |
+
+The LLM selects these tools based on the user's request and previous tool results.
+
+The agent does not follow a fixed execution sequence.
+
+Tools that only inspect network information are treated as read-only operations.
+
+Tools that modify network projects require additional Python-side permission checks and user confirmation.
+
+Execution logging and report generation are implemented as supporting Python components. They are not exposed as LLM-callable tools in the current version.
 
 ### Model Selection
 
-Specify the proposed model and API or local inference approach.
+The selected language model is **gpt-6-luna**, accessed through the OpenAI API.
+
+The application uses the OpenAI Python SDK and the Responses API for LLM integration.
+
+The model supports function calling, allowing the agent to independently select tools, analyze execution results, and perform multi-step workflows.
+
+The API key and model name are configured through environment variables:
+
+```env
+LLM_API_KEY=your_api_key
+LLM_MODEL=gpt-6-luna
+```
+
+The agent uses API-based inference rather than local model inference.
+
+The application supports two GNS3 execution modes:
+
+- **Mock Mode:** Uses simulated network projects and topologies.
+- **Real Mode:** Connects to an actual GNS3 server through its REST API.
+
+This approach allows safe development and testing in Mock Mode before executing operations against real GNS3 projects.
 
 ### Architecture
 
-Provide a basic architecture diagram or workflow.
+The application follows a modular architecture.
+
+The main components are:
+
+1. **Python CLI:** Accepts user requests.
+2. **LLM Agent:** Interprets requests and selects tools.
+3. **Session Memory:** Stores conversation context.
+4. **Tool Execution Layer:** Validates tool calls and enforces permission policies.
+5. **GNS3 Integration:** Communicates with real or simulated network environments.
+6. **Execution Logger:** Saves execution metadata in SQLite.
+7. **Task Tracker:** Records execution outcomes.
+8. **Report Generator:** Creates Markdown reports from execution records.
+
+**Architecture Diagram:**
+
+```text
+                  USER
+                    |
+                    v
+               Python CLI
+                    |
+                    v
+              Session Memory
+                    |
+                    v
+                LLM Agent
+                    |
+                    v
+              Tool Selection
+                    |
+                    v
+         Permission and Validation
+                    |
+                    v
+              Tool Execution
+                    |
+             +------+------+
+             |             |
+             v             v
+         Mock GNS3      Real GNS3
+         Environment     REST API
+             |             |
+             +------+------+
+                    |
+                    v
+                Tool Result
+                    |
+          +---------+---------+
+          |                   |
+          v                   v
+     LLM Analysis       Execution Logger
+          |                   |
+          |                   v
+          |              SQLite Database
+          |                   |
+          |                   v
+          |             Report Generator
+          |                   |
+          |                   v
+          |             Markdown Report
+          |
+          v
+     Next Decision
+          |
+    +-----+------+
+    |            |
+    v            v
+ Next Tool    Final Answer
+```
+
+The LLM can perform multiple tool calls to complete a user request.
+
+The application maintains execution state and applies a maximum step limit.
+
+Network modifications are protected by permission checks and explicit user approval.
 
 ### Example Requests
 
-Give at least three examples of tasks the application should perform.
+The following examples demonstrate tasks supported by the application.
+
+**Example 1 — Project Discovery**
+
+> Show all available GNS3 projects.
+
+The agent selects `get_projects` and returns the available projects.
+
+**Example 2 — Topology Inspection**
+
+> Show the topology of Office-Reference.
+
+The agent retrieves the reference project topology and describes the devices and connections.
+
+**Example 3 — Experimental Cloning**
+
+> Create an experimental copy of Office-Reference and verify that the topology matches the original.
+
+The agent selects the cloning tool, requests user confirmation, creates the experimental copy, and validates the resulting topology.
+
+**Example 4 — Network Diagnostics**
+
+> Compare Office-Test with Office-Reference and identify missing connections.
+
+The agent uses diagnostic or comparison tools to identify structural differences.
+
+**Example 5 — Network Recovery**
+
+> Diagnose Office-Test and restore one missing connection after my approval. Verify the final topology.
+
+The agent diagnoses the topology, requests confirmation through the recovery tool, performs the supported repair, and checks the result.
+
+**Example 6 — Multi-Turn Conversation**
+
+> Show the topology of Office-Test.
+
+Follow-up request:
+
+> Compare it with the reference network.
+
+The agent uses Session Memory to understand that "it" refers to Office-Test.
 
 ### Evaluation Plan
 
-Describe how the student will test whether the system works correctly.
+The project will be evaluated using automated tests, mock environments, and real GNS3 experiments.
+
+**1. Functional Testing**
+
+Verify that the main functions return correct results.
+
+Tests include:
+
+- Project discovery.
+- Topology retrieval.
+- Experimental project cloning.
+- Topology comparison.
+- Device status inspection.
+- Missing link detection.
+- Network recovery.
+
+**2. Agent Tool Selection**
+
+Verify that the LLM selects appropriate tools for different requests.
+
+The evaluation will examine:
+
+- Correct tool selection.
+- Multi-step execution.
+- Tool execution order.
+- Appropriate use of previous tool results.
+- Unnecessary tool calls.
+
+**3. Safety and Guardrail Testing**
+
+Verify that unauthorized modifications are blocked.
+
+Tests include:
+
+- Protection of the reference project.
+- User confirmation requirements.
+- Rejected cloning and recovery operations.
+- Repeated operation prevention.
+- Invalid project identifiers.
+- Unsupported recovery scenarios.
+- Maximum execution step handling.
+
+**4. Session Memory Testing**
+
+Verify that the agent can:
+
+- Understand follow-up requests.
+- Reuse previous conversation context.
+- Clear conversation history using `reset`.
+- Preserve modification approval requirements across requests.
+
+**5. Execution Logging and Reporting**
+
+Verify that the application:
+
+- Assigns unique run identifiers.
+- Stores execution metadata in SQLite.
+- Records tool calls and execution durations.
+- Tracks task statuses.
+- Retrieves previous executions.
+- Generates Markdown reports.
+
+**6. Real GNS3 Integration**
+
+Perform selected tests against real GNS3 projects.
+
+The reference project is Office-Reference.
+
+Experimental modifications are performed only on approved project copies.
+
+Real GNS3 experiments will verify topology inspection, comparison, and controlled recovery.
+
+**7. Quantitative Evaluation**
+
+During Week 16, the evaluation will measure:
+
+- Task completion rate.
+- Correct tool selection rate.
+- Average number of tool calls.
+- Execution duration.
+- Error frequency.
+- Guardrail effectiveness.
+
+Test results will be recorded and analyzed in `reports/week-16.md`.
 
 ### Weekly Milestones
 
-Explain what the student plans to complete during each week.
+| Week    | Planned Work                                                                                                                  | Progress                                                                                                |
+|---------|-------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------|
+| Week 10 | Define the project, choose Advanced difficulty, prepare the proposal, architecture, and evaluation plan.                      | Completed                                                                                               |
+| Week 11 | Set up the environment, integrate the LLM API, and implement the first working GNS3 tool calls.                               | Completed                                                                                               |
+| Week 12 | Implement core GNS3 functionality, structured outputs, and initial validation.                                                | Completed                                                                                               |
+| Week 13 | Integrate cloning and topology comparison tools, introduce permission policies, and demonstrate multi-step execution.         | Completed                                                                                               |
+| Week 14 | Implement network diagnostics, controlled recovery, execution state, and stopping conditions. Select a recent research paper. | Completed. Research paper uploaded; final presentation and submission planned for the final assessment. |
+| Week 15 | Improve reliability with Session Memory, SQLite logging, task tracking, execution reports, and expanded tests.                | Completed                                                                                               |
+| Week 16 | Conduct systematic evaluation, analyze failures, improve the implementation, and prepare the research paper presentation.     | Planned                                                                                                 |
+| Week 17 | Finalize the application, documentation, test results, and technical defense.                                                 | Planned                                                                                                 |
+
+The project scope was expanded during development to include network recovery, conversation memory, execution logging, and automatic report generation.
+
+These additions improve the application's reliability, usability, and evaluation capabilities.
 
 ## Instructor Review
 
@@ -442,16 +964,16 @@ A student who completes almost everything in a single week receives a lower deve
 ## Coefficient Table
 
 | Meaningful Active Weeks | Coefficient K |
-|---|---|
-| 8 | 1.00 |
-| 7 | 0.95 |
-| 6 | 0.90 |
-| 5 | 0.85 |
-| 4 | 0.80 |
-| 3 | 0.70 |
-| 2 | 0.60 |
-| 1 | 0.50 |
-| 0 | 0.50 |
+|-------------------------|---------------|
+| 8                       | 1.00          |
+| 7                       | 0.95          |
+| 6                       | 0.90          |
+| 5                       | 0.85          |
+| 4                       | 0.80          |
+| 3                       | 0.70          |
+| 2                       | 0.60          |
+| 1                       | 0.50          |
+| 0                       | 0.50          |
 
 ## Definition of an Active Week
 
@@ -574,34 +1096,34 @@ The development consistency coefficient is applied to the project score.
 
 ## D-Level Rubric
 
-| Component | Weight |
-|---|---|
-| Working functionality | 40% |
-| LLM integration and architecture | 20% |
-| Testing and reliability | 20% |
-| Documentation and final defense | 20% |
-| **Total** | **100%** |
+| Component                        | Weight   |
+|----------------------------------|----------|
+| Working functionality            | 40%      |
+| LLM integration and architecture | 20%      |
+| Testing and reliability          | 20%      |
+| Documentation and final defense  | 20%      |
+| **Total**                        | **100%** |
 
 ## C-Level Rubric
 
-| Component | Weight |
-|---|---|
-| Working functionality | 35% |
-| Tool-calling architecture | 25% |
-| Testing and reliability | 20% |
-| Documentation and final defense | 20% |
-| **Total** | **100%** |
+| Component                       | Weight   |
+|---------------------------------|----------|
+| Working functionality           | 35%      |
+| Tool-calling architecture       | 25%      |
+| Testing and reliability         | 20%      |
+| Documentation and final defense | 20%      |
+| **Total**                       | **100%** |
 
 ## A-Level Rubric
 
-| Component | Weight |
-|---|---|
-| Working functionality | 30% |
-| Autonomous architecture and guardrails | 25% |
-| Testing and reliability | 20% |
-| Documentation and final defense | 15% |
-| Recent research paper presentation | 10% |
-| **Total** | **100%** |
+| Component                              | Weight   |
+|----------------------------------------|----------|
+| Working functionality                  | 30%      |
+| Autonomous architecture and guardrails | 25%      |
+| Testing and reliability                | 20%      |
+| Documentation and final defense        | 15%      |
+| Recent research paper presentation     | 10%      |
+| **Total**                              | **100%** |
 
 ## Final Grade Formula
 
@@ -655,12 +1177,12 @@ Every student must demonstrate their project.
 
 Suggested duration: 10 minutes per student.
 
-| Activity | Duration |
-|---|---|
-| Working demonstration | 3 minutes |
+| Activity                 | Duration  |
+|--------------------------|-----------|
+| Working demonstration    | 3 minutes |
 | Architecture explanation | 2 minutes |
-| Unseen test | 3 minutes |
-| Questions | 2 minutes |
+| Unseen test              | 3 minutes |
+| Questions                | 2 minutes |
 
 A-level research paper presentations require an additional 5–7 minutes.
 

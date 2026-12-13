@@ -55,7 +55,9 @@ def check_missing_links(
     fetch_topology
 ):
     """
-    Identify missing network links in the experimental copy.
+    Identify structural differences between a reference
+    project and an experimental copy.
+
     This operation is read-only.
     """
 
@@ -73,21 +75,56 @@ def check_missing_links(
     missing_links = differences["missing_links"]
     extra_links = differences["extra_links"]
 
+    missing_nodes = differences["missing_nodes"]
+    extra_nodes = differences["extra_nodes"]
+
+    missing_links_count = sum(
+        item["count"] for item in missing_links
+    )
+
+    differences_detected = not comparison["match"]
+
+    # Structural eligibility only.
+    # Actual recovery still requires permission,
+    # confirmation, node and port validation.
+    recovery_supported = (
+        missing_links_count == 1
+        and not missing_nodes
+        and not extra_nodes
+        and not extra_links
+    )
+
     return {
         "source_project_id": source_id,
         "copy_project_id": copy_id,
+
         "match": comparison["match"],
-        "missing_links_count": sum(
-            item["count"] for item in missing_links
-        ),
+
+        "missing_links_count": missing_links_count,
         "missing_links": missing_links,
         "extra_links": extra_links,
-        "missing_nodes": differences["missing_nodes"],
-        "extra_nodes": differences["extra_nodes"],
+
+        "missing_nodes": missing_nodes,
+        "extra_nodes": extra_nodes,
+
+        # Existing field, kept for compatibility.
         "repair_needed": bool(missing_links),
+
+        "differences_detected": differences_detected,
+        "recovery_supported": recovery_supported,
+
         "message": (
-            "Missing network connections detected."
-            if missing_links
-            else "No missing network connections detected."
+            "No structural differences detected."
+            if not differences_detected
+            else (
+                "One missing link detected. "
+                "Structural recovery conditions are satisfied."
+                if recovery_supported
+                else (
+                    "Structural differences detected. "
+                    "Automatic single-link recovery is not supported "
+                    "for this difference set."
+                )
+            )
         )
     }
