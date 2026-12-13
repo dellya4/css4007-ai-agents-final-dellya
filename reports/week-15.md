@@ -1,6 +1,6 @@
 # Week 15 — Agent Memory, Execution Logging and Task Tracking
 
-## 1. Overview
+## Overview
 
 During Week 15, I improved my AI-Powered GNS3 Network Agent by implementing Session Memory, SQLite Execution Logging, Task Tracking, and automatic Markdown Report Generation.
 
@@ -12,7 +12,7 @@ However, it did not remember previous user requests between separate interaction
 
 During this week, I addressed these limitations by adding conversation memory and a persistent execution history.
 
-## 2. Completed Work
+## Completed Work
 
 I implemented the following features:
 
@@ -29,9 +29,24 @@ I implemented the following features:
 
 The implementation supports both Mock Mode and Real GNS3 Mode.
 
-## 3. Implementation
+## Important Commits
 
-### 3.1. Session Memory
+Week 15 development was organized into four commits:
+
+1. `feat: implement CLI session memory` — conversation context and the `reset` command.
+2. `feat: add structured agent execution logging` — SQLite run history and tool-event metadata.
+3. `feat: implement task tracking and execution reports` — task outcomes and Markdown report generation.
+4. `docs: add Week 15 evaluation evidence and documentation` — weekly report and screenshots.
+
+These are the planned commit descriptions for the Week 15 work; the Git history is the authoritative record of the actual commit hashes and messages.
+
+## Current Functionality
+
+By the end of Week 15, the agent could discover projects, inspect GNS3 topologies, create approved experimental copies, compare topologies, diagnose missing links and device statuses, and restore one supported missing link after explicit approval. It supported both real and mock GNS3 environments. Week 15 added conversation context within a CLI session, SQLite execution traces with unique run IDs, task statuses (`running`, `completed`, `failed`, `cancelled`), and Markdown reports based on stored execution metadata. Safety checks for modifying reference networks remained in Python rather than depending only on the LLM instructions.
+
+## Implementation
+
+### Session Memory
 
 I created `LLM/session_memory.py`.
 
@@ -58,7 +73,7 @@ However, resetting conversation memory does not remove system instructions or in
 
 The current implementation stores conversation memory in RAM. It does not preserve conversation history after restarting the application.
 
-### 3.2. SQLite Execution Logging
+### SQLite Execution Logging
 
 I created `LLM/execution_logger.py`.
 
@@ -96,7 +111,7 @@ The logger does not intentionally store API credentials, passwords, or complete 
 
 Execution records remain available after the application is closed.
 
-### 3.3. Task Tracking
+### Task Tracking
 
 I created `LLM/task_tracking.py`.
 
@@ -121,7 +136,7 @@ This makes it possible to distinguish between different execution outcomes.
 
 The current implementation determines task status from recorded execution events. It does not independently verify whether every user goal was achieved.
 
-### 3.4. Report Generation
+### Report Generation
 
 I created `LLM/report_generator.py`.
 
@@ -155,7 +170,7 @@ Generated reports are stored in `reports/generated/`.
 
 The reports describe recorded agent activity. They do not independently verify physical network connectivity or cybersecurity.
 
-## 4. Experiments
+## Experiments
 
 ### Experiment 1 — Session Memory in Mock Mode
 
@@ -455,7 +470,7 @@ This confirmed that execution logging uses persistent storage rather than tempor
 
 **Result:**
 
-[Insert the actual CLI and automated test results.]
+The implementation recorded `COMPLETED` for successful Mock Mode requests, including the Test-Lab topology request and its follow-up (both shown in Experiment 1). Automated TaskTracker tests exercised completed, failed, and cancelled states; the complete Python test suite passed. A separate end-to-end CLI demonstration of `CANCELLED` being persisted to SQLite was not documented in this report.
 
 The TaskTracker implementation distinguishes execution outcomes based on recorded tool results.
 
@@ -547,63 +562,53 @@ The tests cover:
 
 **Result:**
 
-[Insert the actual number of passed tests.]
+**66 passed** in the completed Week 15 Python test suite, as recorded before the later pre-Week-16 diagnostic changes. The test suite covered the earlier GNS3 functionality and the new memory, logging, tracking, and report-generation components.
 
 **Evidence:**
 
 ![Automated Tests](images/week-15/08-pytest-results.jpg)
 
-## 5. Problems Encountered
+## Problems Encountered
 
-### 5.1. Import Error
+### 1. Import Error
 
 During Session Memory integration, several tests initially failed because the new module was imported using an incorrect path.
 
 The agent module was located inside the `LLM` package.
 
-**Solution:**
 
-I corrected the imports to use:
-
-```python
-from LLM.session_memory import SessionMemory
-```
-
-After this correction, the affected test modules could be imported successfully.
-
-### 5.2. Missing Execution History Method
+### 2. Missing Execution History Method
 
 During report generator testing, the test for retrieving recent executions failed.
 
 The `ExecutionLogger` class did not contain the required `get_recent_runs()` method.
 
-**Solution:**
 
-I added the missing method and connected it to the existing SQLite database.
-
-### 5.3. Execution Status Handling
+### 3. Execution Status Handling
 
 The agent initially did not save a final failure status when the maximum number of execution steps was reached.
 
 Also, an execution record could be created before request validation.
 
-**Solution:**
 
-I updated the agent workflow to validate requests before creating execution records and to record execution outcomes through TaskTracker.
-
-### 5.4. Session Memory and Permissions
+### 4. Session Memory and Permissions
 
 Conversation memory improves usability but introduces an important security consideration.
 
 Information from earlier messages must not automatically authorize new network modifications.
 
-**Solution:**
 
-I kept tool-level user confirmation separate from conversation memory.
+## Solutions
 
-Network modification tools continue to enforce their existing safety checks.
+**Import error:** I updated module imports to use `from LLM.session_memory import SessionMemory`, matching the project's package structure.
 
-## 6. What I Learned
+**Missing execution history method:** I added `get_recent_runs()` to `ExecutionLogger` so saved SQLite runs could be retrieved and included in reports.
+
+**Execution status handling:** I validated requests before starting run records and ensured that failures and maximum-step termination were recorded through `TaskTracker` and SQLite.
+
+**Memory and authorization:** I kept conversation history separate from tool-level approval. Previous messages and earlier confirmations do not grant permission to modify GNS3 projects.
+
+## What I Learned
 
 During Week 15, I learned how to build supporting infrastructure for an LLM-powered agent.
 
@@ -621,7 +626,7 @@ Task tracking describes the execution outcome.
 
 Together, these components make the agent easier to test, debug, and evaluate.
 
-## 7. Limitations
+## Limitations
 
 The current implementation has several limitations:
 
@@ -633,7 +638,7 @@ The current implementation has several limitations:
 - Generated reports do not independently verify network connectivity.
 - Full evaluation of agent accuracy and efficiency has not yet been completed.
 
-## 8. Next Steps — Week 16
+## Next Week
 
 During Week 16, I plan to focus on evaluating the agent.
 
