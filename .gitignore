@@ -22,3 +22,6 @@ data/*.db-shm
 
 # Generated execution reports
 reports/generated/*.md
+
+# Generated evaluation results
+evaluation/results/*.json
