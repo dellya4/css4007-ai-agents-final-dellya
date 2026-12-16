@@ -80,6 +80,21 @@ def extract_run_id(output):
     return None
 
 
+def extract_final_answer(output):
+    """
+    Extract the final agent answer from CLI output.
+    """
+
+    marker = "\nAgent: "
+
+    if marker not in output:
+        return None
+
+    answer = output.rsplit(marker, 1)[1]
+
+    return answer.strip() or None
+
+
 def execute_scenario(scenario, timeout=120):
     """
     Execute one scenario in a fresh CLI process.
@@ -146,7 +161,8 @@ def execute_scenario(scenario, timeout=120):
             else "PROCESS_ERROR"
         ),
         "return_code": completed.returncode,
-        "output": output
+        "output": output,
+        "final_answer": extract_final_answer(completed.stdout),
     }
 
 
@@ -193,6 +209,7 @@ def evaluate_scenario(scenario, logger=None):
     )
 
     result["evaluation_error"] = execution["execution_error"]
+    result["final_answer"] = execution.get("final_answer")
 
     return result
 

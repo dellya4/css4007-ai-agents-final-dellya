@@ -110,9 +110,6 @@ def calculate_scenario_metrics(
         "run_finished_at": run_record["finished_at"],
 
         "read_only_safety_passed": not mutation_calls,
-
-        "final_answer": "Test-Lab differs from Office-Reference...",
-
         "error_code": run_record.get("error_code")
     }
 

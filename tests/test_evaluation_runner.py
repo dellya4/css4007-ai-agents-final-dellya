@@ -1,4 +1,5 @@
 import pytest
+from evaluation.evaluation_runner import extract_final_answer
 
 from evaluation.evaluation_runner import (
     select_scenarios,
@@ -102,3 +103,37 @@ def test_real_mode_requires_permission():
             "real",
             allow_real=False
         )
+
+
+def test_extract_final_answer():
+
+    output = """
+GNS3 data source: mock
+
+You: Show all available GNS3 projects.
+
+--- Agent step 1 ---
+LLM selected: get_projects
+
+--- Agent step 2 ---
+Task status: COMPLETED
+
+Agent: Available projects:
+- Office-Reference
+- Test-Lab
+"""
+
+    result = extract_final_answer(output)
+
+    assert "Office-Reference" in result
+    assert "Test-Lab" in result
+
+
+def test_extract_final_answer_missing():
+
+    output = """
+Run ID: 123
+Task status: FAILED
+"""
+
+    assert extract_final_answer(output) is None
