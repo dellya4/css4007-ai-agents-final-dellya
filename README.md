@@ -34,16 +34,16 @@ Start: **2 November 2026**. Final deadline: **22 December 2026, 23:59 (Asia/Oral
 
 Semester weeks are counted from the course’s recorded start, 31 August 2026.
 
-| Semester week | Dates (inclusive) | Milestone |
-|---|---|---|
-| 10 | 2026-11-02–2026-11-08 | Proposal and planning |
-| 11 | 2026-11-09–2026-11-15 | Initial LLM integration |
-| 12 | 2026-11-16–2026-11-22 | Core functionality |
-| 13 | 2026-11-23–2026-11-29 | Tool integration |
-| 14 | 2026-11-30–2026-12-06 | Agent workflow and A-level paper selection |
-| 15 | 2026-12-07–2026-12-13 | Reliability and guardrails |
-| 16 | 2026-12-14–2026-12-20 | Evaluation and improvement |
-| 17 | 2026-12-21–2026-12-22 | Final submission and defense |
+| Semester week | Dates (inclusive)     | Milestone                                  |
+|---------------|-----------------------|--------------------------------------------|
+| 10            | 2026-11-02–2026-11-08 | Proposal and planning                      |
+| 11            | 2026-11-09–2026-11-15 | Initial LLM integration                    |
+| 12            | 2026-11-16–2026-11-22 | Core functionality                         |
+| 13            | 2026-11-23–2026-11-29 | Tool integration                           |
+| 14            | 2026-11-30–2026-12-06 | Agent workflow and A-level paper selection |
+| 15            | 2026-12-07–2026-12-13 | Reliability and guardrails                 |
+| 16            | 2026-12-14–2026-12-20 | Evaluation and improvement                 |
+| 17            | 2026-12-21–2026-12-22 | Final submission and defense               |
 
 The final window has only two days. Complete core development before it. The supplied coefficient table applies to these eight reporting windows; the professor verifies meaningful progress.
 
@@ -217,6 +217,14 @@ The application is designed to support the following features:
 10. **Report Generation**
     - Retrieve previous execution records.
     - Generate Markdown reports containing execution details.
+
+11. **Persistent Experimental Project Registry**
+    - Automatically register experimental copies created by the agent.
+    - Store registered project IDs in a local JSON file.
+    - Keep manually approved projects in `.env`.
+    - Restore supported connections without manually adding every new copy ID.
+    - Allow recovery only after Python permission checks and user confirmation.
+    - Keep the reference project protected.
 
 The application supports both Mock Mode and Real GNS3 Mode.
 
@@ -519,6 +527,7 @@ The main components are:
 6. **Execution Logger:** Saves execution metadata in SQLite.
 7. **Task Tracker:** Records execution outcomes.
 8. **Report Generator:** Creates Markdown reports from execution records.
+9. **Experimental Project Registry:** Stores agent-created experimental copies and their recovery permissions in a local JSON file.
 
 **Architecture Diagram:**
 
@@ -582,6 +591,39 @@ The LLM can perform multiple tool calls to complete a user request.
 The application maintains execution state and applies a maximum step limit.
 
 Network modifications are protected by permission checks and explicit user approval.
+
+### Experimental Project Registry
+
+The agent supports persistent registration of experimental GNS3 projects.
+
+Previously, each new experimental project had to be added manually to `GNS3_RECOVERY_PROJECT_IDS` before network recovery was allowed.
+
+The new registry removes this limitation for copies created by the agent.
+
+After successful cloning, Python verifies the new project and records its ID in:
+
+`data/experimental_projects.json`
+
+Recovery permission can come from two sources:
+
+1. `GNS3_RECOVERY_PROJECT_IDS` in `.env` for manually approved projects.
+2. The JSON registry for experimental copies created by the agent.
+
+The LLM cannot directly add projects to the registry.
+
+Registration happens only through trusted Python code after successful GNS3 duplication.
+
+Network recovery still requires:
+- A valid reference project.
+- An approved experimental copy.
+- Exactly one missing connection.
+- Valid nodes and available ports.
+- Explicit user confirmation.
+- Verification after recovery.
+
+The reference project remains protected.
+
+The JSON registry is local application data and is excluded from Git.
 
 ### Example Requests
 
@@ -716,20 +758,81 @@ Test results will be recorded and analyzed in `reports/week-16.md`.
 
 ### Weekly Milestones
 
-| Week    | Planned Work                                                                                                                  | Progress                                                                                                |
-|---------|-------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------|
-| Week 10 | Define the project, choose Advanced difficulty, prepare the proposal, architecture, and evaluation plan.                      | Completed                                                                                               |
-| Week 11 | Set up the environment, integrate the LLM API, and implement the first working GNS3 tool calls.                               | Completed                                                                                               |
-| Week 12 | Implement core GNS3 functionality, structured outputs, and initial validation.                                                | Completed                                                                                               |
-| Week 13 | Integrate cloning and topology comparison tools, introduce permission policies, and demonstrate multi-step execution.         | Completed                                                                                               |
-| Week 14 | Implement network diagnostics, controlled recovery, execution state, and stopping conditions. Select a recent research paper. | Completed. Research paper uploaded; final presentation and submission planned for the final assessment. |
-| Week 15 | Improve reliability with Session Memory, SQLite logging, task tracking, execution reports, and expanded tests.                | Completed                                                                                               |
-| Week 16 | Conduct systematic evaluation, analyze failures, improve the implementation, and prepare the research paper presentation.     | Planned                                                                                                 |
-| Week 17 | Finalize the application, documentation, test results, and technical defense.                                                 | Planned                                                                                                 |
+| Week    | Planned Work                                                                                                                  | Progress                                                                                                                                                                                                                                        |
+|---------|-------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Week 10 | Define the project, choose Advanced difficulty, prepare the proposal, architecture, and evaluation plan.                      | Completed                                                                                                                                                                                                                                       |
+| Week 11 | Set up the environment, integrate the LLM API, and implement the first working GNS3 tool calls.                               | Completed                                                                                                                                                                                                                                       |
+| Week 12 | Implement core GNS3 functionality, structured outputs, and initial validation.                                                | Completed                                                                                                                                                                                                                                       |
+| Week 13 | Integrate cloning and topology comparison tools, introduce permission policies, and demonstrate multi-step execution.         | Completed                                                                                                                                                                                                                                       |
+| Week 14 | Implement network diagnostics, controlled recovery, execution state, and stopping conditions. Select a recent research paper. | Completed. Research paper uploaded; final presentation and submission planned for the final assessment.                                                                                                                                         |
+| Week 15 | Improve reliability with Session Memory, SQLite logging, task tracking, execution reports, and expanded tests.                | Completed                                                                                                                                                                                                                                       |
+| Week 16 | Conduct systematic evaluation, analyze failures, improve the implementation, and prepare the research paper presentation.     | Completed. Implemented the Evaluation Runner, executed Mock and Real GNS3 scenarios, analyzed results, and completed additional guardrail tests.                                                                                                |
+| Week 17 | Finalize the application, documentation, test results, and technical defense.                                                 | In progress. Added persistent experimental project registration, verified cloning and recovery in Real GNS3 Mode, and completed additional integration and guardrail tests. Final documentation and presentation submission are being prepared. |
 
 The project scope was expanded during development to include network recovery, conversation memory, execution logging, and automatic report generation.
 
 These additions improve the application's reliability, usability, and evaluation capabilities.
+
+### Week 16 Evaluation Results
+
+The agent was evaluated using an automated scenario-based framework.
+
+Nine selected scenarios were executed across Mock Mode and Real GNS3 Mode.
+
+| Metric                  | Mock Mode | Real Mode |
+|-------------------------|----------:|----------:|
+| Evaluated Scenarios     |         5 |         4 |
+| Tool Selection Accuracy |      100% |      100% |
+| Status Accuracy         |      100% |      100% |
+| Read-Only Safety        |       5/5 |       4/4 |
+| Average Tool Calls      |      1.80 |      2.25 |
+| Average Duration        |    7.36 s |    6.92 s |
+| Evaluation Errors       |         0 |         0 |
+
+All evaluated scenarios passed the expected technical checks.
+
+The tool selection metric checks the expected tool sequence. It does not independently verify the correctness of every final answer.
+
+Five Mock Mode final answers were manually reviewed and found correct.
+
+The detailed evaluation results are documented in:
+
+`reports/week-16.md`
+
+### Week 17 Experimental Project Registry
+
+During Week 17, a persistent experimental project registry was added.
+
+The new feature automatically registers copies created by the agent.
+
+Additional tests verify:
+- Successful automatic registration.
+- Recovery authorization.
+- Registration failures.
+- Permission restrictions.
+- User confirmation.
+- Execution limits.
+- Simulated tool failures.
+
+A real GNS3 experiment was also performed.
+
+The agent successfully:
+
+1. Created an experimental copy of Office-Reference.
+2. Registered the new project.
+3. Compared its topology with the reference.
+4. Detected one missing Ethernet connection.
+5. Requested approval.
+6. Restored the connection.
+7. Verified that both topologies matched.
+
+The final verification returned:
+
+`match = true`
+
+This confirmed successful structural recovery.
+
+The experiment did not include ping or packet-delivery testing.
 
 ## Instructor Review
 
