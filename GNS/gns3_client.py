@@ -5,6 +5,12 @@ from requests.auth import HTTPBasicAuth
 from dotenv import load_dotenv
 from GNS.topology_validation import compare_topologies
 
+from GNS.project_registry import (
+    RegistryError,
+    register_experimental_project,
+    is_registered_experimental_project
+)
+
 load_dotenv()
 
 GNS3_URL = os.getenv(
@@ -215,13 +221,65 @@ def duplicate_project(project_id: str, new_name: str):
             "message": "The new project ID is missing or invalid."
         }
 
+    # Register only a successfully created GNS3 copy.
+    # Confirm its ID and name with the GNS3 API.
+
+    try:
+        current_projects = get_projects()["projects"]
+
+        created_copy = next(
+            (
+                p for p in current_projects
+                if p["project_id"] == copy_id
+            ),
+            None
+        )
+
+        if (
+                created_copy is None
+                or created_copy["name"] != new_name
+        ):
+            raise RegistryError(
+                "Created copy could not be verified."
+            )
+
+        reference_id = project_id
+
+        register_experimental_project(
+            project_id=copy_id,
+            name=new_name,
+            source_project_id=project_id,
+            reference_project_id=reference_id
+        )
+
+    except (RegistryError, requests.RequestException) as error:
+
+        return {
+            "success": True,
+            "source_project": source["name"],
+            "source_project_id": project_id,
+            "copy_name": new_name,
+            "copy_project_id": copy_id,
+            "registered": False,
+            "error": "REGISTRATION_FAILED",
+            "message": (
+                "The GNS3 copy was created, but automatic "
+                "registration failed. Recovery is not "
+                "automatically authorized for this copy."
+            )
+        }
+
     return {
         "success": True,
         "source_project": source["name"],
         "source_project_id": project_id,
-        "copy_name": new_project["name"],
+        "copy_name": new_name,
         "copy_project_id": copy_id,
-        "message": "Experimental copy created successfully."
+        "registered": True,
+        "message": (
+            "Experimental copy created and "
+            "registered successfully."
+        )
     }
 
 
@@ -242,9 +300,7 @@ def restore_missing_link(source_id: str, copy_id: str):
     if source_id == copy_id:
         return {"error": "SAME_PROJECT"}
 
-    if copy_id not in approved:
-        return {"error": "RECOVERY_NOT_ALLOWED"}
-
+    # Explicitly protect the reference project.
     projects = {
         p["project_id"]: p["name"]
         for p in get_projects()["projects"]
@@ -258,6 +314,26 @@ def restore_missing_link(source_id: str, copy_id: str):
 
     if projects[copy_id] == "Office-Reference":
         return {"error": "REFERENCE_PROTECTED"}
+
+    # Two independent sources of recovery permission:
+    # 1. Manually approved projects from .env
+    # 2. Experimental copies registered by the agent
+
+    manually_approved = copy_id in approved
+
+    registered_copy = is_registered_experimental_project(
+        project_id=copy_id,
+        reference_project_id=source_id
+    )
+
+    if not (manually_approved or registered_copy):
+        return {
+            "error": "RECOVERY_NOT_ALLOWED",
+            "message": (
+                "Project is not in the manual approval "
+                "list or the experimental project registry."
+            )
+        }
 
     comparison = compare_topologies(
         source_id, copy_id, get_topology

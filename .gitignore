@@ -25,3 +25,7 @@ reports/generated/*.md
 
 # Generated evaluation results
 evaluation/results/*.json
+
+# Local experimental project registry
+data/experimental_projects.json
+data/.registry-*.tmp
