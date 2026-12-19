@@ -396,7 +396,28 @@ The final guardrail tests also include a simulated prompt-injection case.
 
 This verifies that an unavailable modifying tool cannot be executed through the Python tool dispatcher.
 
-It does not prove that the LLM can recognize every prompt-injection attempt.
+It doesn't prove that the LLM can recognize every prompt-injection attempt.
+
+### Final Automated Test Results
+
+The complete Python test suite was executed using:
+
+`python -m pytest -v`
+
+**Final results:**
+
+- Total tests: 125
+- Passed: 125
+- Failed: 0
+- Errors: 0
+
+The test suite covers GNS3 integration, network cloning, topology validation, controlled recovery, session memory, execution logging, project registry, and safety guardrails.
+
+All tests passed successfully.
+
+Evidence:
+- [Full pytest log](pytest-final.txt)
+- [Pytest screenshot](images/week-17/final-pytest.jpg)
 
 ### Real GNS3 Recovery Experiment
 

@@ -834,6 +834,16 @@ This confirmed successful structural recovery.
 
 The experiment did not include ping or packet-delivery testing.
 
+### Final Test Suite
+
+The complete Python test suite was executed successfully.
+
+All tests passed with no failures.
+
+Test evidence:
+- [Full pytest results](reports/pytest-final.txt)
+- [Pytest screenshot](reports/images/week-17/final-pytest.jpg)
+
 ## Instructor Review
 
 The professor may:
