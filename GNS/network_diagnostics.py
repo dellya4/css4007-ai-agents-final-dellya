@@ -1,4 +1,3 @@
-
 from GNS.topology_validation import compare_topologies
 
 

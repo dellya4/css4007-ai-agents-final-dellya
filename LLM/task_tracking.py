@@ -14,6 +14,7 @@ class TaskTracker:
         "CLONE_DECLINED",
         "USER_CANCELLED",
         "OPERATION_CANCELLED",
+        "CONFIRMATION_DECLINED",
     }
 
     def __init__(self):
